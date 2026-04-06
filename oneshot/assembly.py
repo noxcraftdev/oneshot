@@ -1,8 +1,8 @@
 """
 oneshot.assembly -- final-pass helpers: audio loading, crossfade concat, music, write.
 """
+import math
 import os
-import numpy as np
 import soundfile as sf
 from moviepy import (
     AudioFileClip, VideoClip, CompositeVideoClip, CompositeAudioClip,
@@ -20,8 +20,8 @@ def load_audio(audio_dir: str, slug: str, name: str):
     File is expected at <audio_dir>/<slug>_<name>.wav.
     """
     path = f"{audio_dir}/{slug}_{name}.wav"
-    data, sr = sf.read(path)
-    return AudioFileClip(path), len(data) / sr
+    info = sf.info(path)
+    return AudioFileClip(path), info.frames / info.samplerate
 
 
 # ---------------------------------------------------------------------------
@@ -65,7 +65,7 @@ def add_background_music(final, music_path=None, volume: float = 0.1):
     total_dur = final.duration
     music_src = AudioFileClip(music_path)
     if music_src.duration < total_dur:
-        loops = int(np.ceil(total_dur / music_src.duration))
+        loops = math.ceil(total_dur / music_src.duration)
         music = (
             concatenate_audioclips([music_src] * loops)
             .subclipped(0, total_dur)

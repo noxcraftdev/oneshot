@@ -15,23 +15,12 @@ from pygments.lexers import PythonLexer
 from pygments.token import Comment, Keyword, Name, Number, String
 
 from ..theme import ThemeConfig, find_font, get_bg
-
-# ---------------------------------------------------------------------------
-# Layout constants (pixel-identical with nox_kit originals)
-# ---------------------------------------------------------------------------
-
-BAR_H = 38
-TAB_H = 32
-LN_W = 56
-PAD_X = 14
-PAD_Y = 10
-WIN_Y = 230
-
-TERM_PAD = 20
-LINE_SPACING = 36
-CORNER_R = 12
-
-_TRAFFIC_LIGHTS = [(255, 95, 86), (255, 189, 46), (39, 201, 63)]
+from ._constants import (
+    BAR_H, TAB_H, LN_W, PAD_X, PAD_Y, WIN_Y,
+    TERM_PAD, LINE_SPACING, CORNER_R,
+    TRAFFIC_LIGHTS,
+)
+from ._utils import _animate_keyframes, _crossfade_frames
 
 # ---------------------------------------------------------------------------
 # Font cache (per ThemeConfig instance)
@@ -109,27 +98,30 @@ def _render_vscode_frame(tokenized, code_lines, filename: str,
     bg = get_bg(theme)
     draw = ImageDraw.Draw(bg)
 
+    code_font = _code_font(theme)
+    sm_font = _sm_font(theme)
+
     # window background
     draw.rectangle([0, WIN_Y, W, WIN_Y + WIN_H], fill=p.vs_bg)
 
     # title bar
     draw.rectangle([0, WIN_Y, W, WIN_Y + BAR_H], fill=p.vs_bar)
     dot_y = WIN_Y + BAR_H // 2
-    for i, c in enumerate(_TRAFFIC_LIGHTS):
+    for i, c in enumerate(TRAFFIC_LIGHTS):
         cx = 16 + i * 22
         draw.ellipse([cx - 6, dot_y - 6, cx + 6, dot_y + 6], fill=c)
-    fb = draw.textbbox((0, 0), filename, font=_sm_font(theme))
+    fb = draw.textbbox((0, 0), filename, font=sm_font)
     draw.text(
         ((W - (fb[2] - fb[0])) // 2, WIN_Y + (BAR_H - (fb[3] - fb[1])) // 2),
-        filename, font=_sm_font(theme), fill=(160, 160, 175),
+        filename, font=sm_font, fill=(160, 160, 175),
     )
 
     # tab bar
     TAB_Y = WIN_Y + BAR_H
     draw.rectangle([0, TAB_Y, W, TAB_Y + TAB_H], fill=p.vs_bg)
     tab_label = f"  {filename}"
-    draw.text((10, TAB_Y + 8), tab_label, font=_sm_font(theme), fill=p.white)
-    tab_bbox = draw.textbbox((10, TAB_Y + 8), tab_label, font=_sm_font(theme))
+    draw.text((10, TAB_Y + 8), tab_label, font=sm_font, fill=p.white)
+    tab_bbox = draw.textbbox((10, TAB_Y + 8), tab_label, font=sm_font)
     draw.rectangle([0, TAB_Y + TAB_H - 2, tab_bbox[2] + 10, TAB_Y + TAB_H], fill=p.accent)
 
     # code area
@@ -137,18 +129,18 @@ def _render_vscode_frame(tokenized, code_lines, filename: str,
     for i, line_tokens in enumerate(tokenized):
         ly = code_y + i * line_h
         ln = str(i + 1)
-        lb = draw.textbbox((0, 0), ln, font=_code_font(theme))
+        lb = draw.textbbox((0, 0), ln, font=code_font)
         draw.text((LN_W - (lb[2] - lb[0]) - 6, ly), ln,
-                  font=_code_font(theme), fill=p.vs_ln)
+                  font=code_font, fill=p.vs_ln)
         cx_pos = LN_W + PAD_X
 
         if i < n_full:
             for text, color in line_tokens:
-                draw.text((cx_pos, ly), text, font=_code_font(theme), fill=color)
-                tb = draw.textbbox((cx_pos, ly), text, font=_code_font(theme))
+                draw.text((cx_pos, ly), text, font=code_font, fill=color)
+                tb = draw.textbbox((cx_pos, ly), text, font=code_font)
                 cx_pos += tb[2] - tb[0]
             if i == n_full - 1 and partial_chars is None:
-                draw.text((cx_pos + 1, ly), "\u258a", font=_code_font(theme), fill=p.accent)
+                draw.text((cx_pos + 1, ly), "\u258a", font=code_font, fill=p.accent)
         elif partial_chars is not None and i == n_full:
             drawn = 0
             for text, color in line_tokens:
@@ -157,11 +149,11 @@ def _render_vscode_frame(tokenized, code_lines, filename: str,
                     break
                 seg = text[:rem]
                 if seg:
-                    draw.text((cx_pos, ly), seg, font=_code_font(theme), fill=color)
-                    tb = draw.textbbox((cx_pos, ly), seg, font=_code_font(theme))
+                    draw.text((cx_pos, ly), seg, font=code_font, fill=color)
+                    tb = draw.textbbox((cx_pos, ly), seg, font=code_font)
                     cx_pos += tb[2] - tb[0]
                 drawn += len(text)
-            draw.text((cx_pos + 1, ly), "\u258a", font=_code_font(theme), fill=p.accent)
+            draw.text((cx_pos + 1, ly), "\u258a", font=code_font, fill=p.accent)
 
     return np.array(bg)
 
@@ -242,6 +234,7 @@ def make_terminal_card(title: str, lines, duration: float, theme: ThemeConfig,
     term_y = (H - term_h) // 2
 
     font = find_font(theme, 28, bold=False)
+    sm_font = _sm_font(theme)
 
     def _render_frame(n_visible: int) -> np.ndarray:
         bg = get_bg(theme)
@@ -265,16 +258,16 @@ def make_terminal_card(title: str, lines, duration: float, theme: ThemeConfig,
 
         # traffic lights
         dot_y = term_y + BAR_H // 2
-        for i, c in enumerate(_TRAFFIC_LIGHTS):
+        for i, c in enumerate(TRAFFIC_LIGHTS):
             cx = term_x + 20 + i * 22
             draw.ellipse([cx - 6, dot_y - 6, cx + 6, dot_y + 6], fill=c)
 
         # title text
-        tb = draw.textbbox((0, 0), title, font=_sm_font(theme))
+        tb = draw.textbbox((0, 0), title, font=sm_font)
         title_x = term_x + (term_w - (tb[2] - tb[0])) // 2
         draw.text(
             (title_x, term_y + (BAR_H - (tb[3] - tb[1])) // 2),
-            title, font=_sm_font(theme), fill=(160, 160, 175),
+            title, font=sm_font, fill=(160, 160, 175),
         )
 
         # lines
@@ -290,11 +283,11 @@ def make_terminal_card(title: str, lines, duration: float, theme: ThemeConfig,
         return ImageClip(_render_frame(len(lines))).with_duration(duration)
 
     keyframes = [_render_frame(i) for i in range(len(lines) + 1)]
-    n_kf = len(keyframes)
-    stagger_s = 0.15
-    fade_s = 0.2
 
     def make_frame(t):
+        n_kf = len(keyframes)
+        stagger_s = 0.15
+        fade_s = 0.2
         idx = min(n_kf - 2, int(t / stagger_s))
         local_t = t - idx * stagger_s
         alpha = max(0.0, min(1.0, local_t / fade_s))
@@ -302,9 +295,7 @@ def make_terminal_card(title: str, lines, duration: float, theme: ThemeConfig,
             return keyframes[idx]
         if alpha >= 1.0:
             return keyframes[idx + 1]
-        a = keyframes[idx].astype(np.float32)
-        b = keyframes[idx + 1].astype(np.float32)
-        return ((1 - alpha) * a + alpha * b).astype(np.uint8)
+        return _crossfade_frames(keyframes[idx], keyframes[idx + 1], alpha)
 
     return VideoClip(make_frame, duration=duration).with_fps(30)
 
@@ -359,6 +350,7 @@ def load_gui_recording(processed_dir: str, mp4_name: str, target_duration: float
 def apply_push_in(clip, zoom_end: float = 1.04) -> VideoClip:
     """Ken Burns slow zoom-in effect."""
     dur = clip.duration
+    from PIL.Image import BILINEAR
 
     def make_frame(t):
         base = clip.get_frame(t)
@@ -368,6 +360,6 @@ def apply_push_in(clip, zoom_end: float = 1.04) -> VideoClip:
         new_h, new_w = int(h / zoom), int(w / zoom)
         y0, x0 = (h - new_h) // 2, (w - new_w) // 2
         cropped = base[y0:y0 + new_h, x0:x0 + new_w]
-        return np.array(Image.fromarray(cropped).resize((w, h), Image.BILINEAR))
+        return np.array(Image.fromarray(cropped).resize((w, h), BILINEAR))
 
     return VideoClip(make_frame, duration=dur).with_fps(30)

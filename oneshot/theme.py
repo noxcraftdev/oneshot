@@ -8,11 +8,11 @@ find_font resolves a font file from OS paths, never raises.
 get_bg / get_bg_large render the hex-rain background image.
 """
 
+import dataclasses
 import os
 import random
 import sys
 from dataclasses import dataclass, field
-from functools import lru_cache
 from typing import Tuple
 
 from PIL import Image, ImageDraw, ImageFont
@@ -112,26 +112,40 @@ _TITLE_PATHS = [
 ]
 
 
+_FONT_CACHE: dict = {}
+
+
 def find_font(config: ThemeConfig, size: int, bold: bool = True) -> ImageFont.FreeTypeFont:
     """
     Resolve a PIL font for the given config and size.
     Falls back gracefully -- never raises FileNotFoundError.
+    Results are cached keyed on (font_path, size, bold) to avoid repeated disk lookups.
     """
     # Try title font when bold=True and font_title looks like a title face
     if bold and "nimbus" in config.font_title.lower():
         for path in _TITLE_PATHS:
+            cache_key = (path, size, bold)
+            if cache_key in _FONT_CACHE:
+                return _FONT_CACHE[cache_key]
             if os.path.exists(path):
                 try:
-                    return ImageFont.truetype(path, size)
-                except Exception:
+                    font = ImageFont.truetype(path, size)
+                    _FONT_CACHE[cache_key] = font
+                    return font
+                except OSError:
                     pass
 
     candidates = _MONO_BOLD_PATHS if bold else _MONO_REGULAR_PATHS
     for path in candidates:
+        cache_key = (path, size, bold)
+        if cache_key in _FONT_CACHE:
+            return _FONT_CACHE[cache_key]
         if os.path.exists(path):
             try:
-                return ImageFont.truetype(path, size)
-            except Exception:
+                font = ImageFont.truetype(path, size)
+                _FONT_CACHE[cache_key] = font
+                return font
+            except OSError:
                 pass
 
     return ImageFont.load_default()
@@ -163,7 +177,7 @@ def _render_hex_bg(config: ThemeConfig, w: int, h: int) -> Image.Image:
 
 def get_bg(config: ThemeConfig) -> Image.Image:
     """Return a cached copy of the standard background image."""
-    key = ("std", id(config.palette), config.width, config.height)
+    key = ("std",) + dataclasses.astuple(config.palette) + (config.width, config.height)
     if key not in _BG_CACHE:
         _BG_CACHE[key] = _render_hex_bg(config, config.width, config.height)
     return _BG_CACHE[key].copy()
@@ -171,7 +185,7 @@ def get_bg(config: ThemeConfig) -> Image.Image:
 
 def get_bg_large(config: ThemeConfig, margin: int = 16) -> Image.Image:
     """Return a cached oversized background (width+2*margin, height+2*margin)."""
-    key = ("large", id(config.palette), config.width, config.height, margin)
+    key = ("large",) + dataclasses.astuple(config.palette) + (config.width, config.height, margin)
     if key not in _BG_CACHE:
         _BG_CACHE[key] = _render_hex_bg(
             config, config.width + margin * 2, config.height + margin * 2

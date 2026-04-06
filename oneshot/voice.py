@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import tempfile
 from abc import ABC, abstractmethod
+from pathlib import Path
 
 from .config import VoiceConfig
 
@@ -30,46 +31,64 @@ class VoiceBackend(ABC):
 # ---------------------------------------------------------------------------
 
 class KokoroBackend(VoiceBackend):
-    def generate(self, name: str, text: str, out_path: str, config: VoiceConfig) -> None:
+    def __init__(self) -> None:
+        self._kokoro = None
+        self._converter = None
+        self._sf_patched = False
+
+    def _ensure_initialized(self, config: VoiceConfig) -> None:
+        if self._kokoro is not None:
+            return
+
         import numpy as np
         import soundfile as sf
         import torch
         import torchaudio
 
         # Monkey-patch torchaudio.load with soundfile backend (avoids sox/ffmpeg dep)
-        def _sf_load(fp, **kw):
-            d, sr = sf.read(str(fp), dtype="float32")
-            if d.ndim == 1:
-                d = d[np.newaxis, :]
-            else:
-                d = d.T
-            return torch.from_numpy(d), sr
+        if not self._sf_patched:
+            def _sf_load(fp, **kw):
+                d, sr = sf.read(str(fp), dtype="float32")
+                if d.ndim == 1:
+                    d = d[np.newaxis, :]
+                else:
+                    d = d.T
+                return torch.from_numpy(d), sr
 
-        torchaudio.load = _sf_load
+            torchaudio.load = _sf_load
+            self._sf_patched = True
 
         # Pre-trust silero-vad so OpenVoice VAD doesn't prompt
         torch.hub.load("snakers4/silero-vad", model="silero_vad", trust_repo=True)
 
         from kokoro import KPipeline
-        from openvoice import se_extractor
         from openvoice.api import ToneColorConverter
 
         device = "cuda" if torch.cuda.is_available() else "cpu"
         ckpt = os.path.expanduser(config.openvoice_ckpt)
 
-        kokoro = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
+        self._kokoro = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
 
-        converter = ToneColorConverter(f"{ckpt}/converter/config.json", device=device)
-        converter.load_ckpt(f"{ckpt}/converter/checkpoint.pth")
+        self._converter = ToneColorConverter(f"{ckpt}/converter/config.json", device=device)
+        self._converter.load_ckpt(f"{ckpt}/converter/checkpoint.pth")
+
+    def generate(self, name: str, text: str, out_path: str, config: VoiceConfig) -> None:
+        import numpy as np
+        import soundfile as sf
+        import torch
+
+        self._ensure_initialized(config)
+
+        from openvoice import se_extractor
 
         ref = os.path.expanduser(config.reference) if config.reference else None
         tgt_se = None
         if ref:
-            tgt_se, _ = se_extractor.get_se(ref, converter, vad=True)
+            tgt_se, _ = se_extractor.get_se(ref, self._converter, vad=True)
 
         # --- Kokoro TTS ---
         chunks = []
-        for _gs, _ps, audio in kokoro(text, voice=config.kokoro_base_voice, speed=config.speed):
+        for _gs, _ps, audio in self._kokoro(text, voice=config.kokoro_base_voice, speed=config.speed):
             chunks.append(audio)
         base_wav = torch.cat(chunks).numpy()
         dur = len(base_wav) / 24000
@@ -86,13 +105,13 @@ class KokoroBackend(VoiceBackend):
                 sf.write(base_path, base_wav, 24000)
 
             if tgt_se is not None:
-                src_se, _ = se_extractor.get_se(base_path, converter, vad=True)
+                src_se, _ = se_extractor.get_se(base_path, self._converter, vad=True)
 
                 with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp_ov:
                     tmp_out = tmp_ov.name
 
                 try:
-                    converter.convert(
+                    self._converter.convert(
                         audio_src_path=base_path,
                         src_se=src_se,
                         tgt_se=tgt_se,
@@ -103,15 +122,13 @@ class KokoroBackend(VoiceBackend):
                     trim_samples = int(dur * sr)
                     sf.write(out_path, converted[:trim_samples], sr)
                 finally:
-                    if os.path.exists(tmp_out):
-                        os.unlink(tmp_out)
+                    Path(tmp_out).unlink(missing_ok=True)
             else:
                 # No reference -- use raw Kokoro output
                 import shutil
                 shutil.copy(base_path, out_path)
         finally:
-            if os.path.exists(base_path):
-                os.unlink(base_path)
+            Path(base_path).unlink(missing_ok=True)
 
 
 # ---------------------------------------------------------------------------

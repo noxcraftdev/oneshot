@@ -13,33 +13,8 @@ from PIL import Image, ImageDraw
 from moviepy import ImageClip, VideoClip, VideoFileClip, CompositeVideoClip, concatenate_videoclips
 from moviepy.video.fx import CrossFadeIn
 
-from oneshot.theme import ThemeConfig, find_font, get_bg
-
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-def _auto_font_size(draw: ImageDraw.ImageDraw, text: str, max_w: int,
-                    theme: ThemeConfig, bold: bool = True,
-                    lo: int = 36, hi: int = 200) -> int:
-    """Binary-search largest font size where single-line text fits within max_w."""
-    while lo < hi - 1:
-        mid = (lo + hi) // 2
-        font = find_font(theme, mid, bold=bold)
-        bbox = draw.textbbox((0, 0), text, font=font)
-        if (bbox[2] - bbox[0]) <= max_w:
-            lo = mid
-        else:
-            hi = mid
-    return lo
-
-
-def _crossfade_frames(frame_a: np.ndarray, frame_b: np.ndarray,
-                      alpha: float) -> np.ndarray:
-    a = frame_a.astype(np.float32)
-    b = frame_b.astype(np.float32)
-    return ((1.0 - alpha) * a + alpha * b).astype(np.uint8)
+from ..theme import ThemeConfig, find_font, get_bg
+from ._utils import _auto_font_size, _crossfade_frames, _draw_accent_bars, _SCRATCH_DRAW
 
 
 # ---------------------------------------------------------------------------
@@ -59,21 +34,15 @@ def make_quote_card(
     """
     W, H = theme.width, theme.height
     PAD_X = int(W * 0.08)
-    text_w = W - PAD_X * 2
 
-    # Measure quote at auto-size and calculate layout before drawing
-    tmp_img = Image.new("RGB", (10, 10))
-    tmp_draw = ImageDraw.Draw(tmp_img)
-    quote_sz = _auto_font_size(tmp_draw, quote, int(W * 0.90), theme, bold=True,
+    quote_sz = _auto_font_size(_SCRATCH_DRAW, quote, int(W * 0.90), theme, bold=True,
                                lo=36, hi=200)
 
     def _render_full() -> np.ndarray:
         bg = get_bg(theme)
         draw = ImageDraw.Draw(bg)
 
-        # Accent bars at top and bottom
-        draw.rectangle([0, 0, W, 6], fill=theme.palette.accent)
-        draw.rectangle([0, H - 6, W, H], fill=theme.palette.accent)
+        _draw_accent_bars(draw, W, H, theme.palette.accent)
 
         quote_font = find_font(theme, quote_sz, bold=True)
         attr_font = find_font(theme, 36, bold=False)
@@ -120,8 +89,7 @@ def make_quote_card(
     def _render_bg_only() -> np.ndarray:
         bg = get_bg(theme)
         draw = ImageDraw.Draw(bg)
-        draw.rectangle([0, 0, W, 6], fill=theme.palette.accent)
-        draw.rectangle([0, H - 6, W, H], fill=theme.palette.accent)
+        _draw_accent_bars(draw, W, H, theme.palette.accent)
         return np.array(bg)
 
     if not animated:
@@ -159,10 +127,11 @@ def make_list_card(
     """
     W, H = theme.width, theme.height
 
-    tmp_img = Image.new("RGB", (10, 10))
-    tmp_draw = ImageDraw.Draw(tmp_img)
-    title_sz = _auto_font_size(tmp_draw, title.upper(), int(W * 0.85),
+    title_sz = _auto_font_size(_SCRATCH_DRAW, title.upper(), int(W * 0.85),
                                theme, bold=True, lo=36, hi=200)
+    title_font = find_font(theme, title_sz, bold=True)
+    num_font = find_font(theme, 44, bold=True)
+    text_font = find_font(theme, 38, bold=False)
 
     MARGIN_LEFT = int(W * 0.15)
     ITEM_SPACING = 80
@@ -172,7 +141,6 @@ def make_list_card(
         draw = ImageDraw.Draw(bg)
 
         # Title
-        title_font = find_font(theme, title_sz, bold=True)
         t_disp = title.upper()
         t_bbox = draw.textbbox((0, 0), t_disp, font=title_font)
         t_w = t_bbox[2] - t_bbox[0]
@@ -182,10 +150,6 @@ def make_list_card(
                   font=title_font, fill=theme.palette.accent)
 
         # Items
-        num_font = find_font(theme, 44, bold=True)
-        text_font = find_font(theme, 38, bold=False)
-
-        # Determine start Y -- below title with gap
         items_y = title_y + t_h + 60
 
         for i in range(min(n_visible, len(items))):
@@ -248,10 +212,10 @@ def make_comparison_card(
     ITEMS_Y_START = int(H * 0.30)
     ITEM_SPACING = 60
 
-    tmp_img = Image.new("RGB", (10, 10))
-    tmp_draw = ImageDraw.Draw(tmp_img)
-    label_sz = _auto_font_size(tmp_draw, max(left_label, right_label, key=len).upper(),
+    label_sz = _auto_font_size(_SCRATCH_DRAW, max(left_label, right_label, key=len).upper(),
                                COL_W - 20, theme, bold=True, lo=36, hi=120)
+    label_font = find_font(theme, label_sz, bold=True)
+    item_font = find_font(theme, 32, bold=False)
 
     def _draw_divider(bg: Image.Image, draw: ImageDraw.ImageDraw) -> None:
         draw.rectangle(
@@ -262,9 +226,6 @@ def make_comparison_card(
     def _draw_column(draw: ImageDraw.ImageDraw, label: str, items: list[str],
                      side: str) -> None:
         """Draw label + items for one side. side='left'|'right'."""
-        label_font = find_font(theme, label_sz, bold=True)
-        item_font = find_font(theme, 32, bold=False)
-
         l_disp = label.upper()
         l_bbox = draw.textbbox((0, 0), l_disp, font=label_font)
         l_w = l_bbox[2] - l_bbox[0]

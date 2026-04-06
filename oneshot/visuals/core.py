@@ -5,75 +5,20 @@ All functions take a ThemeConfig and produce MoviePy clips.
 No episode-specific logic lives here.
 """
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 from moviepy import (
     ImageClip, VideoClip, CompositeVideoClip, CompositeAudioClip,
 )
-from moviepy.video.fx import CrossFadeIn
 
 from ..theme import ThemeConfig, find_font, get_bg, get_bg_large
-
-# ---------------------------------------------------------------------------
-# Layout constants (pixel-identical with nox_kit originals)
-# ---------------------------------------------------------------------------
-
-BAR_H = 38
-TAB_H = 32
-LN_W = 56
-PAD_X = 14
-PAD_Y = 10
-WIN_Y = 230
-
-TERM_PAD = 20
-LINE_SPACING = 36
-CORNER_R = 12
-
-slot_h = 200
-
-CLOSE_TITLE_SIZE = 108
-TITLE_MAX_W_RATIO = 0.90
-TITLE_LINE_SPACING = 10
-
-_TRAFFIC_LIGHTS = [(255, 95, 86), (255, 189, 46), (39, 201, 63)]
-
-# ---------------------------------------------------------------------------
-# Internal helpers
-# ---------------------------------------------------------------------------
-
-def _title_font_path(theme: ThemeConfig) -> str:
-    """Return first existing NimbusSansNarrow-Bold path, falling back gracefully."""
-    import os
-    candidates = [
-        "/usr/share/fonts/opentype/urw-base35/NimbusSansNarrow-Bold.otf",
-        "/usr/share/fonts/type1/urw-base35/NimbusSansNarrow-Bold.t1",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-        "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    ]
-    for p in candidates:
-        if os.path.exists(p):
-            return p
-    return candidates[-1]  # will fail loudly if nothing is present
-
-
-def _title_font(theme: ThemeConfig, size: int) -> ImageFont.FreeTypeFont:
-    path = _title_font_path(theme)
-    return ImageFont.truetype(path, size)
-
-
-def _auto_font_size(draw: ImageDraw.ImageDraw, text: str, max_w: int,
-                    theme: ThemeConfig) -> int:
-    """Binary-search the largest pt size where *text* fits within max_w pixels."""
-    path = _title_font_path(theme)
-    lo, hi = 36, 400
-    while lo < hi - 1:
-        mid = (lo + hi) // 2
-        f = ImageFont.truetype(path, mid)
-        bbox = draw.textbbox((0, 0), text, font=f)
-        if (bbox[2] - bbox[0]) <= max_w:
-            lo = mid
-        else:
-            hi = mid
-    return lo
+from ._constants import (
+    BAR_H, TAB_H, LN_W, PAD_X, PAD_Y, WIN_Y,
+    TERM_PAD, LINE_SPACING, CORNER_R,
+    TRAFFIC_LIGHTS,
+    TITLE_MAX_W_RATIO, TITLE_LINE_SPACING, CLOSE_TITLE_SIZE,
+    slot_h,
+)
+from ._utils import _auto_font_size, _animate_keyframes, _draw_accent_bars, _SCRATCH_DRAW
 
 
 # ---------------------------------------------------------------------------
@@ -87,8 +32,7 @@ def _render_hook_frame(lines, theme: ThemeConfig, accent_lines=None) -> np.ndarr
     accent_lines = set(accent_lines or [])
     bg = get_bg(theme)
     draw = ImageDraw.Draw(bg)
-    draw.rectangle([0, 0, W, 6], fill=p.accent)
-    draw.rectangle([0, H - 6, W, H], fill=p.accent)
+    _draw_accent_bars(draw, W, H, p.accent)
 
     MAX_W = int(W * TITLE_MAX_W_RATIO)
     body = list(lines)
@@ -99,14 +43,12 @@ def _render_hook_frame(lines, theme: ThemeConfig, accent_lines=None) -> np.ndarr
     if body and body[-1].strip().lower() in (theme.brand_name.lower(), "nox craft", "noxcraft"):
         brand_line = body.pop()
 
-    # measure sizes on a scratch surface so we don't mutate draw
-    tmp_draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
     sized = []
     for i, text in enumerate(body):
         display = text.upper()
-        sz = _auto_font_size(tmp_draw, display, MAX_W, theme)
-        font = _title_font(theme, sz)
-        bbox = tmp_draw.textbbox((0, 0), display, font=font)
+        sz = _auto_font_size(_SCRATCH_DRAW, display, MAX_W, theme)
+        font = find_font(theme, sz, bold=True)
+        bbox = _SCRATCH_DRAW.textbbox((0, 0), display, font=font)
         sized.append({
             "text": display, "font": font,
             "w": bbox[2] - bbox[0], "h": bbox[3] - bbox[1],
@@ -129,14 +71,14 @@ def _render_hook_frame(lines, theme: ThemeConfig, accent_lines=None) -> np.ndarr
 
     brand_label = theme.brand_name.upper() if theme.brand_name else "NOX CRAFT"
     if brand_line:
-        bf = _title_font(theme, 44)
+        bf = find_font(theme, 44, bold=True)
         bb = draw.textbbox((0, 0), brand_label, font=bf)
         bx = (W - (bb[2] - bb[0])) // 2
         by = H - 80 - (60 if link_line else 0)
         draw.text((bx, by), brand_label, font=bf, fill=p.accent)
 
     if link_line:
-        lf = _title_font(theme, 40)
+        lf = find_font(theme, 40, bold=True)
         lb = draw.textbbox((0, 0), link_line, font=lf)
         lx = (W - (lb[2] - lb[0])) // 2
         draw.text((lx, H - 80), link_line, font=lf, fill=p.vs_ln)
@@ -168,13 +110,12 @@ def _render_hook_keyframes(lines, theme: ThemeConfig, accent_lines=None):
         brand_line = body.pop()
 
     MAX_W = int(W * TITLE_MAX_W_RATIO)
-    tmp_draw = ImageDraw.Draw(Image.new("RGB", (10, 10)))
     sized = []
     for i, text in enumerate(body):
         display = text.upper()
-        sz = _auto_font_size(tmp_draw, display, MAX_W, theme)
-        font = _title_font(theme, sz)
-        bbox = tmp_draw.textbbox((0, 0), display, font=font)
+        sz = _auto_font_size(_SCRATCH_DRAW, display, MAX_W, theme)
+        font = find_font(theme, sz, bold=True)
+        bbox = _SCRATCH_DRAW.textbbox((0, 0), display, font=font)
         sized.append({
             "text": display, "font": font,
             "w": bbox[2] - bbox[0], "h": bbox[3] - bbox[1],
@@ -196,17 +137,16 @@ def _render_hook_keyframes(lines, theme: ThemeConfig, accent_lines=None):
     # keyframe 0: bg + bars + brand/link (always visible)
     bg0 = get_bg(theme)
     draw0 = ImageDraw.Draw(bg0)
-    draw0.rectangle([0, 0, W, 6], fill=p.accent)
-    draw0.rectangle([0, H - 6, W, H], fill=p.accent)
+    _draw_accent_bars(draw0, W, H, p.accent)
     if brand_line:
-        bf = _title_font(theme, 44)
+        bf = find_font(theme, 44, bold=True)
         bb = draw0.textbbox((0, 0), brand_label, font=bf)
         draw0.text(
             ((W - (bb[2] - bb[0])) // 2, H - 80 - (60 if link_line else 0)),
             brand_label, font=bf, fill=p.accent,
         )
     if link_line:
-        lf = _title_font(theme, 40)
+        lf = find_font(theme, 40, bold=True)
         lb = draw0.textbbox((0, 0), link_line, font=lf)
         draw0.text(((W - (lb[2] - lb[0])) // 2, H - 80), link_line, font=lf, fill=p.vs_ln)
     keyframes.append(np.array(bg0))
@@ -225,25 +165,6 @@ def _render_hook_keyframes(lines, theme: ThemeConfig, accent_lines=None):
         keyframes.append(np.array(bg))
 
     return keyframes
-
-
-def _animate_keyframes(keyframes, duration: float,
-                       stagger_s: float = 0.12, fade_s: float = 0.25) -> VideoClip:
-    n_kf = len(keyframes)
-
-    def make_frame(t):
-        idx = min(n_kf - 2, int(t / stagger_s))
-        local_t = t - idx * stagger_s
-        alpha = max(0.0, min(1.0, local_t / fade_s))
-        if alpha <= 0.0:
-            return keyframes[idx]
-        if alpha >= 1.0:
-            return keyframes[idx + 1]
-        a = keyframes[idx].astype(np.float32)
-        b = keyframes[idx + 1].astype(np.float32)
-        return ((1 - alpha) * a + alpha * b).astype(np.uint8)
-
-    return VideoClip(make_frame, duration=duration).with_fps(30)
 
 
 def make_animated_hook_card(lines, duration: float, theme: ThemeConfig,
@@ -267,10 +188,9 @@ def make_close_card(title_lines, duration: float, theme: ThemeConfig,
     accent_lines = set(accent_lines or [])
     bg = get_bg(theme)
     draw = ImageDraw.Draw(bg)
-    draw.rectangle([0, 0, W, 6], fill=p.accent)
-    draw.rectangle([0, H - 6, W, H], fill=p.accent)
+    _draw_accent_bars(draw, W, H, p.accent)
 
-    title_font = _title_font(theme, CLOSE_TITLE_SIZE)
+    title_font = find_font(theme, CLOSE_TITLE_SIZE, bold=True)
 
     sized = []
     for i, text in enumerate(title_lines):
@@ -311,7 +231,7 @@ def make_close_card(title_lines, duration: float, theme: ThemeConfig,
                       product_link, font=lf, fill=p.vs_ln)
 
     brand_label = theme.brand_name.upper() if theme.brand_name else "NOX CRAFT"
-    brand_font = _title_font(theme, 44)
+    brand_font = find_font(theme, 44, bold=True)
     bb = draw.textbbox((0, 0), brand_label, font=brand_font)
     draw.text(((W - (bb[2] - bb[0])) // 2, H - 75), brand_label,
               font=brand_font, fill=p.accent)
@@ -338,8 +258,7 @@ def make_stats_card(stats, duration: float, theme: ThemeConfig,
     def _render() -> np.ndarray:
         bg = get_bg(theme)
         draw = ImageDraw.Draw(bg)
-        draw.rectangle([0, 0, W, 6], fill=p.accent)
-        draw.rectangle([0, H - 6, W, H], fill=p.accent)
+        _draw_accent_bars(draw, W, H, p.accent)
 
         big_font = find_font(theme, 160, bold=True)
         label_font = find_font(theme, 36, bold=False)
@@ -362,8 +281,7 @@ def make_stats_card(stats, duration: float, theme: ThemeConfig,
 
     bg_empty = get_bg(theme)
     draw_empty = ImageDraw.Draw(bg_empty)
-    draw_empty.rectangle([0, 0, W, 6], fill=p.accent)
-    draw_empty.rectangle([0, H - 6, W, H], fill=p.accent)
+    _draw_accent_bars(draw_empty, W, H, p.accent)
     frame_empty = np.array(bg_empty)
     frame_full = _render()
     fade_s = 0.4
@@ -401,9 +319,7 @@ def overlay_callout(clip, text: str, theme: ThemeConfig,
     font = find_font(theme, 56, bold=True)
     pad_x, pad_y = 24, 12
 
-    tmp = Image.new("RGB", (10, 10))
-    tmp_d = ImageDraw.Draw(tmp)
-    bbox = tmp_d.textbbox((0, 0), text, font=font)
+    bbox = _SCRATCH_DRAW.textbbox((0, 0), text, font=font)
     tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
 
     badge_w = tw + pad_x * 2
