@@ -1,0 +1,24 @@
+[identity]
+name = "Nox Craft"
+tagline = "anonymous developer"
+
+[theme]
+preset = "dracula"
+background = "hex-rain"
+
+[voice]
+backend = "kokoro"
+reference = "voice-samples/lucas_ref_denoised.wav"
+
+[format]
+type = "short"
+target_duration = 55
+
+[distribution.youtube]
+enabled = true
+series = "wired"
+tags = ["claude code", "ai tools", "developer"]
+repo_link = "github.com/noxcraftdev/video-examples -> wired/{slug}"
+
+[persona]
+file = "personas/noxcraft.md"
