@@ -1,0 +1,19 @@
+[palette]
+bg_deep   = [13, 11, 20]
+hex_dim   = [42, 32, 65]
+accent    = [189, 147, 249]
+white     = [248, 248, 242]
+vs_bar    = [24, 25, 33]
+vs_bg     = [40, 42, 54]
+vs_ln     = [98, 114, 164]
+c_kw      = [255, 121, 198]
+c_str     = [241, 250, 140]
+c_num     = [189, 147, 249]
+c_cmt     = [98, 114, 164]
+c_builtin = [139, 233, 253]
+c_fn      = [80, 250, 123]
+c_default = [248, 248, 242]
+
+[fonts]
+title = "NimbusSansNarrow-Bold"
+mono  = "DejaVuSansMono"
