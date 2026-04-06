@@ -25,16 +25,10 @@ from ._utils import _auto_font_size, _animate_keyframes, _draw_accent_bars, _SCR
 # Hook card
 # ---------------------------------------------------------------------------
 
-def _render_hook_frame(lines, theme: ThemeConfig, accent_lines=None) -> np.ndarray:
-    """Render a single hook-card frame as an RGBA/RGB numpy array."""
+def _prepare_hook_layout(lines, theme: ThemeConfig, accent_lines=None) -> dict:
+    """Parse hook lines and compute shared layout data used by both renderers."""
     W, H = theme.width, theme.height
-    p = theme.palette
     accent_lines = set(accent_lines or [])
-    bg = get_bg(theme)
-    draw = ImageDraw.Draw(bg)
-    _draw_accent_bars(draw, W, H, p.accent)
-
-    MAX_W = int(W * TITLE_MAX_W_RATIO)
     body = list(lines)
     link_line = brand_line = None
 
@@ -43,6 +37,7 @@ def _render_hook_frame(lines, theme: ThemeConfig, accent_lines=None) -> np.ndarr
     if body and body[-1].strip().lower() in (theme.brand_name.lower(), "nox craft", "noxcraft"):
         brand_line = body.pop()
 
+    MAX_W = int(W * TITLE_MAX_W_RATIO)
     sized = []
     for i, text in enumerate(body):
         display = text.upper()
@@ -56,20 +51,42 @@ def _render_hook_frame(lines, theme: ThemeConfig, accent_lines=None) -> np.ndarr
         })
 
     total_h = sum(s["h"] for s in sized) + TITLE_LINE_SPACING * max(len(sized) - 1, 0)
-    bottom_reserve = 0
-    if brand_line:
-        bottom_reserve += 70
-    if link_line:
-        bottom_reserve += 60
-    y = (H - total_h - bottom_reserve) // 2
+    bottom_reserve = (70 if brand_line else 0) + (60 if link_line else 0)
+    y_start = (H - total_h - bottom_reserve) // 2
+    brand_label = theme.brand_name.upper() if theme.brand_name else "NOX CRAFT"
 
+    return {
+        "sized": sized,
+        "y_start": y_start,
+        "brand_label": brand_label,
+        "brand_line": brand_line,
+        "link_line": link_line,
+        "bottom_reserve": bottom_reserve,
+    }
+
+
+def _render_hook_frame(lines, theme: ThemeConfig, accent_lines=None) -> np.ndarray:
+    """Render a single hook-card frame as an RGBA/RGB numpy array."""
+    W, H = theme.width, theme.height
+    p = theme.palette
+    layout = _prepare_hook_layout(lines, theme, accent_lines)
+    sized = layout["sized"]
+    y_start = layout["y_start"]
+    brand_label = layout["brand_label"]
+    brand_line = layout["brand_line"]
+    link_line = layout["link_line"]
+
+    bg = get_bg(theme)
+    draw = ImageDraw.Draw(bg)
+    _draw_accent_bars(draw, W, H, p.accent)
+
+    y = y_start
     for s in sized:
         color = p.accent if s["accent"] else p.white
         x = (W - s["w"]) // 2
         draw.text((x, y), s["text"], font=s["font"], fill=color)
         y += s["h"] + TITLE_LINE_SPACING
 
-    brand_label = theme.brand_name.upper() if theme.brand_name else "NOX CRAFT"
     if brand_line:
         bf = find_font(theme, 44, bold=True)
         bb = draw.textbbox((0, 0), brand_label, font=bf)
@@ -100,37 +117,12 @@ def _render_hook_keyframes(lines, theme: ThemeConfig, accent_lines=None):
     """Render N+1 keyframes: bg-only, then each body line added progressively."""
     W, H = theme.width, theme.height
     p = theme.palette
-    accent_lines = set(accent_lines or [])
-    body = list(lines)
-    link_line = brand_line = None
-
-    if body and (body[-1].lower().startswith("github.com") or body[-1].startswith("http")):
-        link_line = body.pop()
-    if body and body[-1].strip().lower() in (theme.brand_name.lower(), "nox craft", "noxcraft"):
-        brand_line = body.pop()
-
-    MAX_W = int(W * TITLE_MAX_W_RATIO)
-    sized = []
-    for i, text in enumerate(body):
-        display = text.upper()
-        sz = _auto_font_size(_SCRATCH_DRAW, display, MAX_W, theme)
-        font = find_font(theme, sz, bold=True)
-        bbox = _SCRATCH_DRAW.textbbox((0, 0), display, font=font)
-        sized.append({
-            "text": display, "font": font,
-            "w": bbox[2] - bbox[0], "h": bbox[3] - bbox[1],
-            "accent": i in accent_lines,
-        })
-
-    total_h = sum(s["h"] for s in sized) + TITLE_LINE_SPACING * max(len(sized) - 1, 0)
-    bottom_reserve = 0
-    if brand_line:
-        bottom_reserve += 70
-    if link_line:
-        bottom_reserve += 60
-    y_start = (H - total_h - bottom_reserve) // 2
-
-    brand_label = theme.brand_name.upper() if theme.brand_name else "NOX CRAFT"
+    layout = _prepare_hook_layout(lines, theme, accent_lines)
+    sized = layout["sized"]
+    y_start = layout["y_start"]
+    brand_label = layout["brand_label"]
+    brand_line = layout["brand_line"]
+    link_line = layout["link_line"]
 
     keyframes = []
 

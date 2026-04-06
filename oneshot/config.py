@@ -111,7 +111,10 @@ def _overlay_palette(base: ThemePalette, custom: dict) -> ThemePalette:
 def _build_theme(data: dict, fmt: FormatConfig) -> ThemeConfig:
     """Build ThemeConfig from [theme] TOML table and resolved FormatConfig."""
     preset_name = data.get("preset", "dracula")
-    theme = load_preset(preset_name)
+    try:
+        theme = load_preset(preset_name)
+    except Exception:
+        theme = ThemeConfig()
 
     # Overlay any custom palette colors
     custom = data.get("custom", {})

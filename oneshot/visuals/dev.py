@@ -22,6 +22,9 @@ from ._constants import (
 )
 from ._utils import _animate_keyframes, _crossfade_frames
 
+# Module-level lexer singleton -- avoids reinstantiating on every tokenize call
+_PYTHON_LEXER = PythonLexer()
+
 # ---------------------------------------------------------------------------
 # Font cache (per ThemeConfig instance)
 # ---------------------------------------------------------------------------
@@ -30,21 +33,21 @@ _CODE_FONT_CACHE: dict = {}
 
 
 def _code_font(theme: ThemeConfig) -> ImageFont.FreeTypeFont:
-    key = (id(theme), "code")
+    key = (theme.font_mono, theme.font_title, "code")
     if key not in _CODE_FONT_CACHE:
         _CODE_FONT_CACHE[key] = find_font(theme, 24, bold=False)
     return _CODE_FONT_CACHE[key]
 
 
 def _sm_font(theme: ThemeConfig) -> ImageFont.FreeTypeFont:
-    key = (id(theme), "sm")
+    key = (theme.font_mono, theme.font_title, "sm")
     if key not in _CODE_FONT_CACHE:
         _CODE_FONT_CACHE[key] = find_font(theme, 18, bold=False)
     return _CODE_FONT_CACHE[key]
 
 
 def _code_metrics(theme: ThemeConfig):
-    key = (id(theme), "metrics")
+    key = (theme.font_mono, theme.font_title, "metrics")
     if key not in _CODE_FONT_CACHE:
         p = ImageDraw.Draw(Image.new("RGB", (200, 60)))
         b = p.textbbox((0, 0), "X", font=_code_font(theme))
@@ -69,7 +72,7 @@ def _token_color(ttype, p):
 def _tokenize_code(code: str, theme: ThemeConfig):
     p = theme.palette
     lines = [[]]
-    for ttype, value in lex(code, PythonLexer()):
+    for ttype, value in lex(code, _PYTHON_LEXER):
         color = _token_color(ttype, p)
         parts = value.split("\n")
         for i, part in enumerate(parts):
@@ -179,7 +182,7 @@ def make_code_reveal(code_text: str, filename: str, duration: float,
     instant_idx = paste_lines | {i for i, r in enumerate(code_lines) if len(r.rstrip()) == 0}
     n_instant = len(instant_idx)
     n_typed = n - n_instant
-    type_dur = (duration - n_instant * paste_dur) / max(n_typed, 1)
+    type_dur = max(0.01, (duration - n_instant * paste_dur) / max(n_typed, 1))
 
     clips = []
     print(f"    Code reveal: {n} lines (instant={n_instant}x{paste_dur}s, typed={n_typed}x{type_dur:.2f}s)")
@@ -283,6 +286,9 @@ def make_terminal_card(title: str, lines, duration: float, theme: ThemeConfig,
         return ImageClip(_render_frame(len(lines))).with_duration(duration)
 
     keyframes = [_render_frame(i) for i in range(len(lines) + 1)]
+
+    if not lines:
+        return ImageClip(keyframes[0]).with_duration(duration)
 
     def make_frame(t):
         n_kf = len(keyframes)

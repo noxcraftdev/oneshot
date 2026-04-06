@@ -190,4 +190,4 @@ def get_bg_large(config: ThemeConfig, margin: int = 16) -> Image.Image:
         _BG_CACHE[key] = _render_hex_bg(
             config, config.width + margin * 2, config.height + margin * 2
         )
-    return _BG_CACHE[key]
+    return _BG_CACHE[key].copy()

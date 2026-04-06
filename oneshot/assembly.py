@@ -3,7 +3,6 @@ oneshot.assembly -- final-pass helpers: audio loading, crossfade concat, music, 
 """
 import math
 import os
-import soundfile as sf
 from moviepy import (
     AudioFileClip, VideoClip, CompositeVideoClip, CompositeAudioClip,
     concatenate_videoclips, concatenate_audioclips,
@@ -19,6 +18,7 @@ def load_audio(audio_dir: str, slug: str, name: str):
 
     File is expected at <audio_dir>/<slug>_<name>.wav.
     """
+    import soundfile as sf
     path = f"{audio_dir}/{slug}_{name}.wav"
     info = sf.info(path)
     return AudioFileClip(path), info.frames / info.samplerate
@@ -33,6 +33,8 @@ def crossfade_concat(segs, fade: float = 0.3) -> CompositeVideoClip:
 
     When fade is 0 or there is only one segment, falls back to a plain concat.
     """
+    if not segs:
+        raise ValueError("crossfade_concat requires at least one segment")
     if fade == 0 or len(segs) <= 1:
         return concatenate_videoclips(segs, method="compose")
 

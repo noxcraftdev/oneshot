@@ -43,7 +43,9 @@ class YouTubePublisher:
             else:
                 flow = InstalledAppFlow.from_client_secrets_file(self.client_secrets, SCOPES)
                 creds = flow.run_local_server(port=8090, open_browser=True)
-            with open(self.token_file, "w") as fh:
+            # Write with 0o600 so the OAuth refresh token is not world-readable
+            fd = os.open(self.token_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "w") as fh:
                 fh.write(creds.to_json())
         return creds
 

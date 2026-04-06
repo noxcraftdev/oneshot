@@ -58,8 +58,10 @@ class KokoroBackend(VoiceBackend):
             torchaudio.load = _sf_load
             self._sf_patched = True
 
-        # Pre-trust silero-vad so OpenVoice VAD doesn't prompt
-        torch.hub.load("snakers4/silero-vad", model="silero_vad", trust_repo=True)
+        # Pre-trust silero-vad so OpenVoice VAD doesn't prompt.
+        # Pinned to v5.1 to avoid executing arbitrary remote code on tag updates.
+        # Review this tag when upgrading silero-vad.
+        torch.hub.load("snakers4/silero-vad:v5.1", model="silero_vad", trust_repo=True)
 
         from kokoro import KPipeline
         from openvoice.api import ToneColorConverter
@@ -90,6 +92,8 @@ class KokoroBackend(VoiceBackend):
         chunks = []
         for _gs, _ps, audio in self._kokoro(text, voice=config.kokoro_base_voice, speed=config.speed):
             chunks.append(audio)
+        if not chunks:
+            raise ValueError(f"Kokoro produced no audio for segment '{name}'")
         base_wav = torch.cat(chunks).numpy()
         dur = len(base_wav) / 24000
 
@@ -208,10 +212,12 @@ def generate_audio(
     backend = auto_backend(config)
 
     for segment_name, text in segments:
-        out = os.path.join(audio_dir, f"{slug}_{segment_name}.wav")
-        if os.path.exists(out):
+        out = Path(audio_dir) / f"{slug}_{segment_name}.wav"
+        if not out.resolve().is_relative_to(Path(audio_dir).resolve()):
+            raise ValueError(f"Segment name {segment_name!r} escapes audio directory")
+        if out.exists():
             print(f"  {segment_name}: cached")
             continue
         print(f"  Generating: {segment_name}")
-        backend.generate(segment_name, text, out, config)
+        backend.generate(segment_name, text, str(out), config)
         print(f"  Done: {segment_name} -> {out}")

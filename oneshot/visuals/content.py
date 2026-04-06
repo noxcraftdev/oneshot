@@ -356,8 +356,9 @@ def make_image_slideshow(
         raise ValueError("image_paths must not be empty")
 
     n = len(image_paths)
-    dur_each = duration / n
     fade_s = 0.3
+    # Account for crossfade overlaps so total duration matches the request
+    dur_each = (duration + (n - 1) * fade_s) / n
 
     captions = captions or [None] * n
 
